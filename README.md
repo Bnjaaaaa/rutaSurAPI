@@ -9,8 +9,6 @@ Autor: Benjamín Contesso.
 Maneja cuatro recursos: clientes, categorías de servicio, vehículos y órdenes de trabajo. Todo se
 recibe y se responde en JSON, con códigos HTTP 200, 201, 204, 400, 401, 403, 404 y 409.
 
-El repositorio todavía no tiene dirección en GitHub, por ahora se trabaja desde la carpeta local.
-
 ## Requisitos
 
 - Windows con PowerShell
@@ -24,10 +22,12 @@ superiores no aceptan esa versión de MariaDB. Las versiones exactas están en r
 
 ## Instalación paso a paso
 
-Todos los comandos se escriben en PowerShell, parados en la carpeta del proyecto (donde está
-manage.py).
+Todos los comandos se escriben en PowerShell.
 
-1. Crear el entorno virtual e instalar las dependencias:
+1. Descargar o clonar el repositorio, y abrir PowerShell dentro de la carpeta del proyecto (donde
+   está manage.py).
+
+2. Crear el entorno virtual e instalar las dependencias:
 
         python -m venv venv
         .\venv\Scripts\Activate.ps1
@@ -36,7 +36,7 @@ manage.py).
    Si PowerShell no deja activar el entorno por la política de ejecución, se puede saltar la
    activación y usar `.\venv\Scripts\python.exe` en lugar de `python` en los pasos siguientes.
 
-2. Crear el archivo .env a partir del ejemplo:
+3. Crear el archivo .env a partir del ejemplo:
 
         Copy-Item .env.example .env
 
@@ -50,7 +50,7 @@ manage.py).
    arranca y avisa con un error. Las variables son SECRET_KEY, DEBUG, ALLOWED_HOSTS, DB_NAME,
    DB_USER, DB_PASSWORD, DB_HOST y DB_PORT.
 
-3. Encender MySQL desde el panel de XAMPP (botón Start de MySQL) y comprobar que responde. La
+4. Encender MySQL desde el panel de XAMPP (botón Start de MySQL) y comprobar que responde. La
    carpeta de binarios es la del XAMPP de cada equipo, por ejemplo C:\xampp\mysql\bin:
 
         $env:Path += ";C:\xampp\mysql\bin"
@@ -58,11 +58,11 @@ manage.py).
 
    Debe responder `mysqld is alive`. Esa línea de Path vale solo para la ventana actual.
 
-4. Crear la base de datos vacía con utf8mb4:
+5. Crear la base de datos vacía con utf8mb4:
 
         mysql -u root -e "CREATE DATABASE IF NOT EXISTS rutasur_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 
-5. Cargar los datos. Hay dos opciones, se elige una.
+6. Cargar los datos. Hay dos opciones, se elige una.
 
    Opción A, cargar el respaldo rutasur_backup.sql, que trae las tablas y los datos de prueba. En
    PowerShell el símbolo `<` no funciona, por eso se usa cmd:
@@ -75,15 +75,15 @@ manage.py).
         python manage.py migrate
         python manage.py cargar_datos
 
-6. Levantar el servidor:
+7. Levantar el servidor:
 
         python manage.py runserver
 
    La API queda en http://127.0.0.1:8000/api/
 
-7. Probar que responde. Este comando pide un token con el usuario admin:
+8. Probar que responde. Este comando pide un token con el usuario admin:
 
-        curl.exe -X POST http://127.0.0.1:8000/api/token/ -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"Admin12345!\"}"
+        curl.exe -X POST http://127.0.0.1:8000/api/token/ -H "Content-Type: application/json" -d '{\"username\":\"admin\",\"password\":\"Admin12345!\"}'
 
    Si devuelve un JSON con "access" y "refresh", todo está funcionando.
 
@@ -190,8 +190,8 @@ Responde 201. El RUT se guarda sin puntos y el correo en minúsculas:
       "telefono": "+56911112222"
     }
 
-PUT /api/clientes/4/ reemplaza el cliente completo (hay que mandar todos los campos) y responde
-200. PATCH /api/clientes/4/ cambia solo lo que se manda, por ejemplo:
+PUT /api/clientes/4/ reemplaza el cliente completo (hay que mandar los campos obligatorios, por
+ejemplo cambiando el nombre a "Cliente Temporal Editado") y responde 200. PATCH /api/clientes/4/ cambia solo lo que se manda, por ejemplo:
 
     {
       "telefono": "+56955556666"
@@ -268,7 +268,8 @@ GET /api/vehiculos/1/ responde 200. Además del ID del propietario trae su nombr
       "propietario_rut": "12345678-5"
     }
 
-POST /api/vehiculos/ con este cuerpo (la patente se normaliza):
+POST /api/vehiculos/ para el cliente 4 (el que se creó y editó en los ejemplos de clientes) con este
+cuerpo; la patente se normaliza:
 
     {
       "patente": "zz-99 88",
@@ -389,6 +390,9 @@ Códigos que usa la API:
 - 401 si no hay token o el token no sirve.
 - 403 si el rol no tiene permiso para esa acción.
 - 404 si el registro no existe, si es de otra persona (rol Cliente) o si la ruta no existe.
+- 405 si el método no corresponde a la ruta (por ejemplo, POST sobre un registro puntual).
+- 406 si se pide un formato que no sea JSON en el encabezado Accept.
+- 415 si el cuerpo no se manda como application/json.
 - 409 al eliminar algo que tiene órdenes asociadas (ForeignKey con PROTECT): un cliente cuyos
   vehículos tienen órdenes, un vehículo con órdenes o una categoría con órdenes. Responde
   `{"detail": "No se puede eliminar: el registro está siendo usado por otros datos (órdenes
