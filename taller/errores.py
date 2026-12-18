@@ -20,10 +20,10 @@ def manejador_excepciones(exc, context):
             {'detail': 'No se puede eliminar: el registro está siendo usado por otros datos (órdenes asociadas).'},
             status=status.HTTP_409_CONFLICT,
         )
-    # Red de seguridad: un dato que la BD rechaza es un error del cliente, no un 500
     # Valores extremos que revientan al convertirlos (1e400, \ud800, JSON muy anidado)
     if isinstance(exc, (OverflowError, UnicodeEncodeError, RecursionError)):
         return Response({'detail': 'Valor no válido en la solicitud.'}, status=status.HTTP_400_BAD_REQUEST)
+    # Red de seguridad: un dato que la BD rechaza es un error del cliente, no un 500
     if isinstance(exc, (IntegrityError, DataError)):
         return Response(
             {'detail': 'Los datos enviados no son válidos o ya existen.'},

@@ -428,18 +428,14 @@ class OrdenTest(BaseTest):
         self.assertEqual(resp.json()['folio'], 'OT-0009')
 
     def test_folio_automatico_reintenta_si_choca_al_guardar(self):
-        # Simula la carrera: el primer folio calculado ya fue tomado por otra petición
-        original = OrdenTrabajo.objects.count
-        llamadas = []
-
-        def count_atrasado():
-            llamadas.append(1)
-            return original() - 1 if len(llamadas) == 1 else original()
-
-        with mock.patch.object(OrdenTrabajo.objects, 'count', side_effect=count_atrasado):
+        # Simula la carrera: OT-0007 ya existe en la base pero la búsqueda no lo ve
+        # (como si otra petición lo hubiera guardado un instante antes)
+        self.client.post('/api/ordenes/', self.orden_datos(folio='OT-0007'), format='json')
+        with mock.patch.object(OrdenTrabajo.objects, 'count', return_value=6), \
+                mock.patch.object(OrdenTrabajo.objects, 'filter', return_value=OrdenTrabajo.objects.none()):
             resp = self.client.post('/api/ordenes/', self.orden_datos(), format='json')
         self.assertEqual(resp.status_code, 201, resp.content)
-        self.assertEqual(resp.json()['folio'], 'OT-0007')
+        self.assertEqual(resp.json()['folio'], 'OT-0008')
 
     def test_folio_manual_duplicado_no_se_reintenta(self):
         resp = self.client.post('/api/ordenes/', self.orden_datos(folio='OT-0001'), format='json')
