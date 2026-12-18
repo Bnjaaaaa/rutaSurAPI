@@ -629,6 +629,16 @@ class FormatoJsonTest(BaseTest):
             self.verificar_json(resp)
         self.assertEqual(self.client.get('/api/clientes').status_code, 404)
 
+    def test_ruta_inexistente_con_csrf_activo_es_json(self):
+        # El cliente de pruebas normal no revisa CSRF; este sí, como un servidor real
+        from rest_framework.test import APIClient
+        real = APIClient(enforce_csrf_checks=True)
+        real.force_authenticate(user=self.admin)
+        for metodo in ('put', 'patch', 'delete', 'post'):
+            resp = getattr(real, metodo)('/api/clientes/1', {}, format='json')
+            self.assertEqual(resp.status_code, 404, metodo)
+            self.verificar_json(resp)
+
     def test_ruta_inexistente_json(self):
         for ruta in ('/', '/api/nada/', '/otra/cosa', '/api/clientes/1/2/3/', '/api/token', '/static/x'):
             resp = self.client.get(ruta)

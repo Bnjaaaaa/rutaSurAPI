@@ -97,6 +97,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Sin redirección automática de barra final: ninguna ruta devuelve HTML
 APPEND_SLASH = False
+CSRF_FAILURE_VIEW = 'taller.errores.fallo_csrf'
 
 # DRF: solo JSON, JWT y login obligatorio
 REST_FRAMEWORK = {

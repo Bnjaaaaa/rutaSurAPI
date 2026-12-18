@@ -4,6 +4,7 @@ import logging
 from django.db import DataError, IntegrityError
 from django.db.models import ProtectedError
 from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
@@ -27,6 +28,8 @@ def manejador_excepciones(exc, context):
     return exception_handler(exc, context)
 
 
+# csrf_exempt: sin esto, un PUT/DELETE a una ruta inexistente daría 403 en HTML
+@csrf_exempt
 def no_encontrado(request, *args, **kwargs):
     return JsonResponse({'detail': 'Ruta no encontrada.'}, status=404)
 
@@ -47,3 +50,7 @@ class ErroresJsonMiddleware:
     def process_exception(self, request, exception):
         logger.exception('Error no controlado en %s', request.path)
         return error_servidor(request)
+
+
+def fallo_csrf(request, reason=''):
+    return JsonResponse({'detail': 'Verificación CSRF fallida.'}, status=403)
