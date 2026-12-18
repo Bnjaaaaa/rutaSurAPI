@@ -1,0 +1,48 @@
+{
+  "_id": "f9eafbf2-c4ef-5393-832e-4b285e0cf60a",
+  "name": "rutaSurAPI local",
+  "default": true,
+  "global": false,
+  "local": false,
+  "sortNum": 10000,
+  "created": "2026-12-18T00:00:00.000Z",
+  "modified": "2026-12-18T00:00:00.000Z",
+  "data": [
+    {
+      "name": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "name": "admin_token",
+      "value": ""
+    },
+    {
+      "name": "tecnico_token",
+      "value": ""
+    },
+    {
+      "name": "cliente_token",
+      "value": ""
+    },
+    {
+      "name": "refresh_token",
+      "value": ""
+    },
+    {
+      "name": "cli_id",
+      "value": ""
+    },
+    {
+      "name": "cat_id",
+      "value": ""
+    },
+    {
+      "name": "veh_id",
+      "value": ""
+    },
+    {
+      "name": "ord_id",
+      "value": ""
+    }
+  ]
+}
