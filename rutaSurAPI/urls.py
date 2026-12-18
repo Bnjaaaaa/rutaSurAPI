@@ -13,5 +13,6 @@ urlpatterns = [
     re_path(r'^.*$', no_encontrado),
 ]
 
+handler400 = 'taller.errores.solicitud_incorrecta'
 handler404 = 'taller.errores.no_encontrado'
 handler500 = 'taller.errores.error_servidor'

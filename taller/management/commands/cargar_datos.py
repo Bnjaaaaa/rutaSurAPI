@@ -60,8 +60,11 @@ class Command(BaseCommand):
             user.groups.set([Group.objects.get(name=grupo)])
 
         for rut, nombre, correo, telefono in CLIENTES:
-            Cliente.objects.update_or_create(
-                rut=rut, defaults={'nombre': nombre, 'correo': correo, 'telefono': telefono})
+            # Si alguien cambió el RUT o el correo de un cliente de prueba, se busca por el otro
+            cliente = (Cliente.objects.filter(rut=rut).first()
+                       or Cliente.objects.filter(correo=correo).first() or Cliente())
+            cliente.rut, cliente.nombre, cliente.correo, cliente.telefono = rut, nombre, correo, telefono
+            cliente.save()
 
         for nombre, descripcion, activa in CATEGORIAS:
             CategoriaServicio.objects.update_or_create(

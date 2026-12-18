@@ -1,6 +1,7 @@
 """Manejo de errores: todo se responde en JSON, nunca HTML."""
 import logging
 
+from django.core.exceptions import SuspiciousOperation
 from django.db import DataError, IntegrityError
 from django.db.models import ProtectedError
 from django.http import JsonResponse
@@ -20,6 +21,9 @@ def manejador_excepciones(exc, context):
             status=status.HTTP_409_CONFLICT,
         )
     # Red de seguridad: un dato que la BD rechaza es un error del cliente, no un 500
+    # Valores extremos que revientan al convertirlos (1e400, \ud800, JSON muy anidado)
+    if isinstance(exc, (OverflowError, UnicodeEncodeError, RecursionError)):
+        return Response({'detail': 'Valor no válido en la solicitud.'}, status=status.HTTP_400_BAD_REQUEST)
     if isinstance(exc, (IntegrityError, DataError)):
         return Response(
             {'detail': 'Los datos enviados no son válidos o ya existen.'},
@@ -32,6 +36,10 @@ def manejador_excepciones(exc, context):
 @csrf_exempt
 def no_encontrado(request, *args, **kwargs):
     return JsonResponse({'detail': 'Ruta no encontrada.'}, status=404)
+
+
+def solicitud_incorrecta(request, *args, **kwargs):
+    return JsonResponse({'detail': 'Solicitud incorrecta.'}, status=400)
 
 
 def error_servidor(request, *args, **kwargs):
@@ -48,6 +56,9 @@ class ErroresJsonMiddleware:
         return self.get_response(request)
 
     def process_exception(self, request, exception):
+        # Las peticiones sospechosas (demasiados parámetros) las resuelve handler400
+        if isinstance(exception, SuspiciousOperation):
+            return None
         logger.exception('Error no controlado en %s', request.path)
         return error_servidor(request)
 

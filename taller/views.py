@@ -39,7 +39,7 @@ class CategoriaServicioViewSet(BaseViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
         activa = self.request.query_params.get('activa')
-        if activa is not None:
+        if activa is not None and self.action == 'list':
             if activa.lower() not in ('true', 'false'):
                 raise ValidationError({'activa': 'Use true o false.'})
             queryset = queryset.filter(activa=activa.lower() == 'true')

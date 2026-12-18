@@ -1,3 +1,4 @@
+from io import StringIO
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
@@ -352,7 +353,7 @@ class VehiculoTest(BaseTest):
             self.assertEqual(resp.status_code, 400, repr(anio))
 
     def test_patente_invalida(self):
-        for patente in ('ABC12', 'AB-12', '  ab c1 ', 'ABC$12', 'ÑANDÚ1', '', 'A' * 11, 'ABC 123 456 7'):
+        for patente in ('ABC12', 'AB-12', '  ab c1 ', 'ABC$12', 'ÑANDÚ1', '', 'A' * 11, 'ABC 123 456 78'):
             resp = self.client.post('/api/vehiculos/', self.vehiculo_datos(patente=patente), format='json')
             self.assertEqual(resp.status_code, 400, repr(patente))
 
@@ -420,10 +421,29 @@ class OrdenTest(BaseTest):
         self.assertEqual(resp.json()['folio'], 'OT-0008')
 
     def test_folio_automatico_no_choca_con_uno_manual(self):
-        self.client.post('/api/ordenes/', self.orden_datos(folio='OT-0007'), format='json')
+        # Con 7 órdenes el siguiente automático sería OT-0008: se ocupa justo ese
+        self.client.post('/api/ordenes/', self.orden_datos(folio='OT-0008'), format='json')
         resp = self.client.post('/api/ordenes/', self.orden_datos(), format='json')
         self.assertEqual(resp.status_code, 201)
-        self.assertEqual(resp.json()['folio'], 'OT-0008')
+        self.assertEqual(resp.json()['folio'], 'OT-0009')
+
+    def test_folio_automatico_reintenta_si_choca_al_guardar(self):
+        # Simula la carrera: el primer folio calculado ya fue tomado por otra petición
+        original = OrdenTrabajo.objects.count
+        llamadas = []
+
+        def count_atrasado():
+            llamadas.append(1)
+            return original() - 1 if len(llamadas) == 1 else original()
+
+        with mock.patch.object(OrdenTrabajo.objects, 'count', side_effect=count_atrasado):
+            resp = self.client.post('/api/ordenes/', self.orden_datos(), format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.json()['folio'], 'OT-0007')
+
+    def test_folio_manual_duplicado_no_se_reintenta(self):
+        resp = self.client.post('/api/ordenes/', self.orden_datos(folio='OT-0001'), format='json')
+        self.assertEqual(resp.status_code, 400)
 
     def test_folio_manual_y_duplicado(self):
         resp = self.client.post('/api/ordenes/', self.orden_datos(folio='ABC-1'), format='json')
@@ -822,3 +842,90 @@ class NadaDa500Test(BaseTest):
                     for resp in respuestas:
                         self.assertLess(resp.status_code, 500, (recurso, campo, repr(valor)[:30]))
                         self.verificar_json(resp)
+
+
+class ValoresExtremosTest(BaseTest):
+    """Valores que antes terminaban en 500."""
+
+    def setUp(self):
+        self.entrar(self.admin)
+        self.client.raise_request_exception = False
+
+    def test_clave_foranea_desbordada(self):
+        for valor in ('1e400', '-1e400', '1e999999'):
+            for ruta, campo, base in (
+                    ('ordenes', 'vehiculo', {'categoria': 1, 'costo_total': 1}),
+                    ('ordenes', 'categoria', {'vehiculo': 1, 'costo_total': 1}),
+                    ('vehiculos', 'propietario', {'patente': 'QWERTY1', 'marca': 'a', 'modelo': 'b', 'anio': 2000})):
+                cuerpo = '{' + ', '.join(f'"{k}": {v}' for k, v in base.items()) + f', "{campo}": {valor}' + '}'
+                resp = self.client.post(f'/api/{ruta}/', cuerpo, content_type='application/json')
+                self.assertEqual(resp.status_code, 400, (ruta, campo, valor))
+                self.verificar_json(resp)
+                pk = Vehiculo.objects.first().id if ruta == 'vehiculos' else OrdenTrabajo.objects.first().id
+                resp = self.client.patch(f'/api/{ruta}/{pk}/', f'{{"{campo}": {valor}}}', content_type='application/json')
+                self.assertEqual(resp.status_code, 400, (ruta, campo, valor, 'patch'))
+                self.verificar_json(resp)
+
+    def test_estado_con_caracter_suelto_de_surrogado(self):
+        cuerpo = '{"vehiculo": 1, "categoria": 1, "costo_total": 1, "estado": "\\ud800"}'
+        resp = self.client.post('/api/ordenes/', cuerpo, content_type='application/json')
+        self.assertEqual(resp.status_code, 400)
+        cuerpo = '{"rut": "11111111-1", "nombre": "a\\ud800", "correo": "a@b.cl", "telefono": "1"}'
+        resp = self.client.post('/api/clientes/', cuerpo, content_type='application/json')
+        self.assertEqual(resp.status_code, 400)
+        self.verificar_json(resp)
+
+    def test_json_demasiado_anidado(self):
+        for ruta in ('/api/clientes/', '/api/token/'):
+            resp = self.client.post(ruta, '[' * 50000, content_type='application/json')
+            self.assertEqual(resp.status_code, 400, ruta)
+            self.verificar_json(resp)
+
+    def test_muchos_parametros_en_la_url_json(self):
+        resp = self.client.get('/api/categorias/?' + '&'.join(f'a{i}=1' for i in range(1500)))
+        self.assertEqual(resp.status_code, 400)
+        self.verificar_json(resp)
+
+    def test_host_no_permitido_json(self):
+        resp = self.client.get('/api/clientes/', HTTP_HOST='otro-sitio.com')
+        self.assertEqual(resp.status_code, 400)
+        self.verificar_json(resp)
+
+    def test_rut_solo_digitos_latinos(self):
+        for rut in ('２０１１１２２２-４', '٢٠١١١٢٢٣-٤', '1234567٣-5'):
+            resp = self.client.post('/api/clientes/', self.cliente_datos(rut=rut), format='json')
+            self.assertEqual(resp.status_code, 400, rut)
+
+    def test_rut_con_espacios_siempre_habla_de_espacios(self):
+        for rut in ('12 345 678 - 5', ' 12.345.678-5 ', '12345678-5 ' + 'x' * 30):
+            resp = self.client.post('/api/clientes/', self.cliente_datos(rut=rut), format='json')
+            self.assertEqual(resp.status_code, 400)
+            self.assertIn('espacios', resp.json()['rut'][0], rut)
+
+    def test_largo_de_patente_se_mide_normalizada(self):
+        resp = self.client.post('/api/vehiculos/', self.vehiculo_datos(patente='ABC-DEF-8901'), format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.json()['patente'], 'ABCDEF8901')
+        for patente in ('ABC-DEF-89012', 'A' * 11, 'ßßßßßß', 'ABCDE١٢'):
+            resp = self.client.post('/api/vehiculos/', self.vehiculo_datos(patente=patente), format='json')
+            self.assertEqual(resp.status_code, 400, patente)
+
+    def test_filtro_activa_solo_en_el_listado(self):
+        resp = self.client.get(f'/api/categorias/{self.cat_inactiva.id}/?activa=true')
+        self.assertEqual(resp.status_code, 200)
+
+    def test_integrity_error_se_convierte_en_400(self):
+        from django.db import IntegrityError
+        with mock.patch('taller.views.ClienteViewSet.perform_create', side_effect=IntegrityError('x')):
+            resp = self.client.post('/api/clientes/', self.cliente_datos(), format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.verificar_json(resp)
+
+    def test_cargar_datos_con_rut_o_correo_cambiado(self):
+        Cliente.objects.filter(rut='12345678-5').update(rut='5555555-5')
+        call_command('cargar_datos', verbosity=0, stdout=StringIO())
+        self.assertEqual(Cliente.objects.count(), 3)
+        self.assertTrue(Cliente.objects.filter(rut='12345678-5').exists())
+        Cliente.objects.filter(rut='9876543-3').update(correo='otro@correo.cl')
+        call_command('cargar_datos', verbosity=0, stdout=StringIO())
+        self.assertEqual(Cliente.objects.count(), 3)

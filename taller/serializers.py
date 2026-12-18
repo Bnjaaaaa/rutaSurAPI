@@ -1,5 +1,6 @@
 import re
 
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from .models import CategoriaServicio, Cliente, OrdenTrabajo, Vehiculo
@@ -21,6 +22,11 @@ class SerializerEstricto(serializers.ModelSerializer):
         if isinstance(data, dict):
             for nombre, campo in self.fields.items():
                 valor = data.get(nombre)
+                if isinstance(valor, str):
+                    try:
+                        valor.encode('utf-8')
+                    except UnicodeEncodeError:
+                        raise serializers.ValidationError({nombre: ['Texto no válido.']})
                 if (isinstance(campo, serializers.CharField) and not campo.read_only
                         and valor is not None and not isinstance(valor, str)):
                     raise serializers.ValidationError({nombre: ['Debe ser un texto.']})
@@ -29,7 +35,7 @@ class SerializerEstricto(serializers.ModelSerializer):
 
 class ClienteSerializer(SerializerEstricto):
     # trim_whitespace=False: así un espacio al inicio o al final se rechaza
-    rut = serializers.CharField(max_length=12, trim_whitespace=False)
+    rut = serializers.CharField(trim_whitespace=False)
 
     class Meta:
         model = Cliente
@@ -40,7 +46,7 @@ class ClienteSerializer(SerializerEstricto):
         if value != ''.join(value.split()):
             raise serializers.ValidationError('El RUT no puede contener espacios.')
         rut = value.replace('.', '').upper()
-        if not re.fullmatch(r'\d{7,8}-[\dK]', rut):
+        if not re.fullmatch(r'[0-9]{7,8}-[0-9K]', rut):
             raise serializers.ValidationError('RUT inválido. Formato esperado: 12345678-5.')
         verificar_unico(Cliente, 'rut', rut, self.instance, 'Ya existe un cliente con este RUT.')
         return rut
@@ -72,14 +78,17 @@ class VehiculoSerializer(SerializerEstricto):
         model = Vehiculo
         fields = ['id', 'patente', 'marca', 'modelo', 'anio', 'propietario',
                   'propietario_nombre', 'propietario_rut']
-        extra_kwargs = {'patente': {'validators': []}}
+        extra_kwargs = {'patente': {'validators': [], 'max_length': None}}
 
     def validate_patente(self, value):
-        patente = value.replace(' ', '').replace('-', '').upper()
-        if not re.fullmatch(r'[A-Z0-9]+', patente):
+        patente = value.replace(' ', '').replace('-', '')
+        if not re.fullmatch(r'[A-Za-z0-9]+', patente):
             raise serializers.ValidationError('La patente solo puede tener letras y números.')
+        patente = patente.upper()
         if len(patente) < 6:
             raise serializers.ValidationError('La patente debe tener al menos 6 caracteres alfanuméricos.')
+        if len(patente) > 10:
+            raise serializers.ValidationError('La patente no puede tener más de 10 caracteres.')
         verificar_unico(Vehiculo, 'patente', patente, self.instance, 'Ya existe un vehículo con esta patente.')
         return patente
 
@@ -128,9 +137,17 @@ class OrdenTrabajoSerializer(SerializerEstricto):
         return data
 
     def create(self, validated_data):
-        if not validated_data.get('folio'):
-            n = OrdenTrabajo.objects.count() + 1
+        if validated_data.get('folio'):
+            return super().create(validated_data)
+        # Folio automático: si dos peticiones eligen el mismo a la vez, se reintenta con el siguiente
+        for intento in range(30):
+            n = OrdenTrabajo.objects.count() + 1 + intento
             while OrdenTrabajo.objects.filter(folio__iexact=f'OT-{n:04d}').exists():
                 n += 1
             validated_data['folio'] = f'OT-{n:04d}'
-        return super().create(validated_data)
+            try:
+                with transaction.atomic():
+                    return super().create(validated_data)
+            except IntegrityError:
+                continue
+        raise IntegrityError('No se pudo generar un folio libre.')
